@@ -1,5 +1,5 @@
 // Xilem GUI for the tiny Salewski chess engine
-// v0.5 -- 08-AUG-2026
+// v0.6 -- 07-NOV-2026
 // (C) 2015 - 2032 Dr. Stefan Salweski
 
 use std::{
@@ -13,19 +13,19 @@ use masonry::layout::AsUnit;
 //use masonry::properties::types::Length;
 use masonry::layout::Length;
 //#[cfg(not(feature = "useSystemFont"))]
-use masonry::{dpi::LogicalSize};
+use masonry::dpi::LogicalSize;
 use masonry_winit::app::{EventLoop, EventLoopBuilder};
 use tokio::time;
 use winit::error::EventLoopError;
-use xilem::view::CrossAxisAlignment;
 #[cfg(not(feature = "useSystemFont"))]
 use xilem::Blob;
+use xilem::view::CrossAxisAlignment;
 use xilem::{
     Color, WidgetView, WindowOptions, Xilem,
     core::fork,
-    view::{GridTrackSize, repeat_tracks,
-        FlexExt, FlexSpacer, GridExt, button, checkbox, flex_col, flex_row, grid, label, prose,
-        sized_box, slider, task, text_button,
+    view::{
+        FlexExt, FlexSpacer, GridExt, GridTrackSize, button, checkbox, flex_col, flex_row, grid,
+        label, prose, repeat_tracks, sized_box, slider, task, text_button,
     },
 };
 //use xilem_core::Edit;
@@ -208,6 +208,30 @@ impl Default for AppState {
 }
 
 impl AppState {
+    fn new_game(&mut self) {
+        let game = engine::new_game();
+        self.board = engine_to_board(engine::get_board(&game));
+        self.game = Arc::new(Mutex::new(game));
+        self.rx = None;
+        self.square_tags = [0; 64];
+        self.selected = None;
+        self.pending_move = None;
+        self.phase = Phase::Uninitialized;
+        self.status = "Tiny chess".into();
+        self.time_elapsed = [0.0, 0.0];
+        self.turn = 0;
+        self.movelist.clear();
+    }
+
+    fn player_settings_changed(&mut self) {
+        if matches!(self.phase, Phase::Ready | Phase::MoveAttempt) {
+            self.selected = None;
+            self.pending_move = None;
+            self.square_tags = [0; 64];
+            self.phase = Phase::Uninitialized;
+        }
+    }
+
     fn formatted_clock(secs: f64) -> String {
         // Simple "MM:SS" display
         let total = secs.round() as u64;
@@ -300,31 +324,41 @@ impl AppState {
             Phase::EnginePlaying => {
                 if let Some(rx) = &self.rx {
                     if let Ok(mv) = rx.try_recv() {
+                        //println!("hhhhhhhhhhhhhhhhhhh{}", mv.checkmate_in);
                         let mut game = self.game.lock().unwrap();
-
-                        self.square_tags = [0; 64];
-                        self.square_tags[mv.src as usize] = 2;
-                        self.square_tags[mv.dst as usize] = 2;
-
-                        let flag = engine::do_move(&mut game, mv.src as i8, mv.dst as i8, false);
-                        let notation = engine::move_to_str(&game, mv.src as i8, mv.dst as i8, flag);
-
-                        self.movelist.push(notation.clone());
-                        self.status = format!("{notation} (scr: {})", mv.score);
-
                         self.rx = None;
-                        self.phase = match mv.state {
-                            engine::STATE_CHECKMATE => {
+                        if mv.state == engine::STATE_STALEMATE {
+                            self.status = "Stalemate, game terminated!".into();
+                            self.phase = Phase::Inactive;
+                            return;
+                        }
+                        let stop =
+                            mv.score < -engine::KING_VALUE_DIV_2 as i64 && mv.checkmate_in == 0;
+                        if !stop {
+                            self.square_tags = [0; 64];
+                            self.square_tags[mv.src as usize] = 2;
+                            self.square_tags[mv.dst as usize] = 2;
+                            let flag =
+                                engine::do_move(&mut game, mv.src as i8, mv.dst as i8, false);
+                            let notation =
+                                engine::move_to_str(&game, mv.src as i8, mv.dst as i8, flag);
+                            self.movelist.push(notation.clone());
+                            if mv.score.abs() > engine::KING_VALUE_DIV_2 as i64 {
+                                self.status = notation.clone();
+                            } else {
+                                self.status = format!("{notation} (scr: {})", mv.score);
+                            }
+                        }
+                        self.phase = Phase::Uninitialized;
+                        if mv.score.abs() > engine::KING_VALUE_DIV_2 as i64 {
+                            if mv.checkmate_in == 0 {
                                 self.status = "Checkmate, game terminated!".into();
-                                Phase::Inactive
+                                self.phase = Phase::Inactive;
+                            } else {
+                                self.status
+                                    .push_str(&format!(" Checkmate in {}", mv.checkmate_in));
                             }
-                            _ if mv.score.abs() > engine::KING_VALUE_DIV_2 as i64 => {
-                                let turns = mv.checkmate_in / 2 + if mv.score > 0 { -1 } else { 1 };
-                                self.status.push_str(&format!(" Checkmate in {}", turns));
-                                Phase::Uninitialized
-                            }
-                            _ => Phase::Uninitialized,
-                        };
+                        }
                     }
                 }
             }
@@ -372,6 +406,9 @@ fn board_grid(state: &mut AppState) -> impl WidgetView<AppState> + use<> {
                 .color(Color::BLACK);
 
             let cell = button(label_piece, move |s: &mut AppState| {
+                if s.phase != Phase::Ready {
+                    return;
+                }
                 let clicked = (row, col);
 
                 match s.selected {
@@ -415,9 +452,9 @@ fn board_grid(state: &mut AppState) -> impl WidgetView<AppState> + use<> {
         }
     }
 
-    grid(cells)//, BOARD_SIZE as i32, BOARD_SIZE as i32)
+    grid(cells) //, BOARD_SIZE as i32, BOARD_SIZE as i32)
         .columns(repeat_tracks(BOARD_SIZE, GridTrackSize::FRACTION))
-    .rows(repeat_tracks(BOARD_SIZE, GridTrackSize::FRACTION))
+        .rows(repeat_tracks(BOARD_SIZE, GridTrackSize::FRACTION))
 }
 
 fn settings_panel(state: &mut AppState) -> impl WidgetView<AppState> + use<> {
@@ -451,7 +488,7 @@ fn settings_panel(state: &mut AppState) -> impl WidgetView<AppState> + use<> {
             |s: &mut AppState, _| {
                 s.engine_plays_white = !s.engine_plays_white;
                 s.players[0] = PLAYER_FOR_ENGINE_FLAG[s.engine_plays_white as usize];
-                s.phase = Phase::Uninitialized;
+                s.player_settings_changed();
             },
         ),
         checkbox(
@@ -460,24 +497,14 @@ fn settings_panel(state: &mut AppState) -> impl WidgetView<AppState> + use<> {
             |s: &mut AppState, _| {
                 s.engine_plays_black = !s.engine_plays_black;
                 s.players[1] = PLAYER_FOR_ENGINE_FLAG[s.engine_plays_black as usize];
-                s.phase = Phase::Uninitialized;
+                s.player_settings_changed();
             },
         ),
         text_button("Rotate", |s: &mut AppState| {
             s.rotated = !s.rotated;
         }),
         text_button("New game", |s: &mut AppState| {
-            if let Ok(mut game) = s.game.lock() {
-                engine::reset_game(&mut game);
-                s.board = engine_to_board(engine::get_board(&game));
-                s.square_tags = [0; 64];
-                s.selected = None;
-                s.pending_move = None;
-                s.rx = None;
-                s.phase = Phase::Uninitialized;
-                s.time_elapsed = [0.0, 0.0];
-                s.movelist.clear();
-            }
+            s.new_game();
         }),
         text_button("Print movelist", |s: &mut AppState| {
             if let Ok(game) = s.game.lock() {
@@ -548,4 +575,56 @@ fn run(event_loop: EventLoopBuilder) -> Result<(), EventLoopError> {
 
 fn main() -> Result<(), EventLoopError> {
     run(EventLoop::with_user_event())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_game_detaches_busy_engine_and_resets_game_state() {
+        let mut state = AppState::default();
+        let old_game = Arc::clone(&state.game);
+        let _busy = old_game.lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        state.rx = Some(rx);
+        state.phase = Phase::EnginePlaying;
+        state.selected = Some((1, 1));
+        state.pending_move = Some((1, 2));
+        state.square_tags[1] = 2;
+        state.status = "Old game".into();
+        state.time_elapsed = [10.0, 20.0];
+        state.turn = 1;
+        state.movelist.push("old move".into());
+        state.rotated = true;
+
+        state.new_game();
+
+        assert!(!Arc::ptr_eq(&state.game, &old_game));
+        assert!(tx.send(engine::Move::default()).is_err());
+        assert_eq!(state.phase, Phase::Uninitialized);
+        assert!(state.selected.is_none() && state.pending_move.is_none());
+        assert_eq!(state.square_tags, [0; 64]);
+        assert_eq!(state.status, "Tiny chess");
+        assert_eq!(state.time_elapsed, [0.0, 0.0]);
+        assert_eq!(state.turn, 0);
+        assert!(state.movelist.is_empty());
+        assert!(state.rotated);
+    }
+
+    #[test]
+    fn player_changes_do_not_interrupt_search_or_reactivate_finished_game() {
+        let mut state = AppState::default();
+        state.phase = Phase::EnginePlaying;
+        state.player_settings_changed();
+        assert_eq!(state.phase, Phase::EnginePlaying);
+        state.phase = Phase::Inactive;
+        state.player_settings_changed();
+        assert_eq!(state.phase, Phase::Inactive);
+        state.phase = Phase::Ready;
+        state.selected = Some((1, 1));
+        state.player_settings_changed();
+        assert_eq!(state.phase, Phase::Uninitialized);
+        assert!(state.selected.is_none());
+    }
 }

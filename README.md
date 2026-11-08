@@ -6,7 +6,7 @@ A chess interface powered by the Xilem GUI framework for the lightweight Salewsk
 ## ✨ Overview
 
 `xilem-chess` is a Rust-based chess GUI built with [Xilem](https://github.com/linebender/xilem), a declarative UI toolkit.
-It connects to the compact “Salewski chess engine” and displays a clean, responsive chessboard with live engine moves handled through multi-threading and message passing.
+It connects to the compact “Salewski chess engine” and displays a clean, responsive chessboard with live engine moves handled through multithreading and message passing.
 
 **Key highlights:**
 
@@ -14,8 +14,8 @@ It connects to the compact “Salewski chess engine” and displays a clean, res
 * Play modes for Player vs Engine and Engine vs Engine
 * Adjustable engine move timing
 * Move highlighting for suggestions and last moves
-* A simple (inacurate) chess clock
-* Display of movelist, and option to print the list in the terminal
+* A simple (inaccurate) chess clock
+* Display of the move list, with an option to print it in the terminal
 * Thread-safe engine communication via Rust’s `mpsc` channels
 
 ---
@@ -35,7 +35,7 @@ It connects to the compact “Salewski chess engine” and displays a clean, res
 
 ## 📦 Requirements
 
-* Rust 1.78+ (2024 edition)
+* Rust 1.85+ (2024 edition)
 * [Xilem](https://github.com/linebender/xilem) (latest from GitHub)
 * [masonry](https://github.com/linebender/xilem/tree/main/masonry) for layout
 * `tokio`, `num-traits`, `winit` for async and platform integration
@@ -52,9 +52,9 @@ cd xilem-chess
 cargo run --release
 ```
 
-When you have a system font with chess pieces support, you can use `features=useSystemFont` to use it instead of the bundled Noto font.
+If you have a system font that supports chess pieces, use `--features useSystemFont` instead of the bundled Noto font.
 
-You can install the game like other Rust tools with
+You can install the game like other Rust tools:
 
 ```bash
 cargo install --path .
@@ -85,7 +85,7 @@ Moves are made by clicking a piece’s square, then its destination square.
 * **`AppState`** — manages the board, settings, and UI state
 * **`engine::Game`** — contains chess rules and logic
 * **Threaded messaging** — `task(...)` with `mpsc::Receiver<Move>` for engine responses
-* **`engine_to_board(...)`** — converts engine’s internal state to UI data structures
+* **`engine_to_board(...)`** — converts the engine’s internal state to UI data structures
 * **UI layout** — composed using Xilem’s `grid`, `button`, `checkbox`, `label`, etc.
 
 ---
@@ -117,7 +117,7 @@ Debug mode:
 RUST_LOG=debug cargo run
 ```
 
-The GUI uses currently always the latest Xilem version from GitHub, so from time to time tiny code changes might be required.
+The GUI uses the latest Xilem version from GitHub, so small code changes may occasionally be required.
 
 ---
 
@@ -125,7 +125,6 @@ The GUI uses currently always the latest Xilem version from GitHub, so from time
 
 The same engine code can be used with:
 
-* **Egui UI** — [https://github.com/StefanSalewski/tiny-chess](https://github.com/StefanSalewski/tiny-chess)
 * **3D Bevy UI** — [https://github.com/StefanSalewski/Bevy-3D-Chess](https://github.com/StefanSalewski/Bevy-3D-Chess)
 
 Older Nim, GTK, and blocking egui versions are now deprecated and will be removed.
@@ -141,3 +140,8 @@ Bundled font: [Noto Sans Symbols 2](https://fonts.google.com/noto/specimen/Noto+
 
 ---
 
+## AI Support
+
+The engine was created manually from scratch in 2015, initially in Nim with a GTK GUI. The Rust port was mostly done manually as a learning exercise,
+and the Xilem GUI was also created mostly by hand, based on various examples and with help from Xilem developers. However, some parts may have been written by AI tools.
+We assume that current frontier AI models could create a better engine and GUI from scratch within a few minutes, as chess is likely part of typical AI training data.
